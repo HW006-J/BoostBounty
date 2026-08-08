@@ -8,7 +8,7 @@ import { useBets } from "@/hooks/useBets";
 import { isDeployed } from "@/lib/contracts";
 
 export default function BetsPage() {
-  const { bets, isLoading } = useBets();
+  const { bets, isLoading, isError, refetch } = useBets();
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
@@ -35,6 +35,13 @@ export default function BetsPage() {
               <div key={i} className="h-56 animate-pulse rounded-xl bg-surface-2" />
             ))}
           </div>
+        ) : isError ? (
+          <EmptyState
+            icon="⚠️"
+            title="Couldn't load bets"
+            description="A network hiccup talking to Monad Testnet stopped us loading bets. Try again."
+            action={<Button onClick={() => refetch()}>Retry</Button>}
+          />
         ) : bets.length === 0 ? (
           <EmptyState
             icon="⚔️"

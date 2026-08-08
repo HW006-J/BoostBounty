@@ -1,8 +1,18 @@
 "use client";
 
+import { useState } from "react";
 import { useReadContract, useReadContracts } from "wagmi";
 import type { Address } from "viem";
 import { contracts, isDeployed } from "@/lib/contracts";
+import {
+  applyCountRead,
+  applyItemsRead,
+  createOnchainListState,
+  deriveList,
+  isInitialLoad,
+  isInitialLoadError,
+  type RawContractResult,
+} from "@/hooks/onchainListState";
 
 export interface BetData {
   id: number;
@@ -21,6 +31,12 @@ export interface BetData {
 
 const POLL_MS = 6000;
 
+type RawBet = Omit<BetData, "id">;
+
+/** `betCount` only ever grows onchain, and each id's data only changes via a
+ * successful onchain transaction — so a read that fails, is mid-flight, or
+ * (implausibly) reports fewer bets than we've already seen is treated as a
+ * transient RPC hiccup, not new truth. See onchainListState.ts. */
 export function useBets() {
   const countQuery = useReadContract({
     address: contracts.friendBetEscrow.address,
@@ -29,8 +45,9 @@ export function useBets() {
     query: { enabled: isDeployed.friendBetEscrow, refetchInterval: POLL_MS },
   });
 
-  const count = countQuery.data ? Number(countQuery.data) : 0;
-  const ids = Array.from({ length: count }, (_, i) => i);
+  const [state, setState] = useState(createOnchainListState<RawBet>);
+  const afterCount = applyCountRead(state, countQuery.data, countQuery.isSuccess);
+  const ids = Array.from({ length: afterCount.count }, (_, i) => i);
 
   const itemsQuery = useReadContracts({
     contracts: ids.map((id) => ({
@@ -42,18 +59,19 @@ export function useBets() {
     query: { enabled: ids.length > 0, refetchInterval: POLL_MS },
   });
 
-  const bets: BetData[] = ids
-    .map((id, i) => {
-      const result = itemsQuery.data?.[i];
-      if (!result || result.status !== "success") return null;
-      return { id, ...(result.result as Omit<BetData, "id">) };
-    })
-    .filter((b): b is BetData => b !== null)
-    .reverse();
+  const nextState = applyItemsRead(
+    afterCount,
+    ids,
+    itemsQuery.data as RawContractResult<RawBet>[] | undefined,
+  );
+  if (nextState !== state) setState(nextState);
+
+  const bets = deriveList(nextState);
 
   return {
     bets,
-    isLoading: countQuery.isLoading || (ids.length > 0 && itemsQuery.isLoading),
+    isLoading: isInitialLoad(nextState, itemsQuery.isLoading || itemsQuery.isFetching),
+    isError: isInitialLoadError(nextState, countQuery.isError, itemsQuery.isError),
     refetch: () => {
       countQuery.refetch();
       itemsQuery.refetch();

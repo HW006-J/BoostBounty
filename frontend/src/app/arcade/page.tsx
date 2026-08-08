@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { CreateMatchCard } from "@/components/arcade/CreateMatchCard";
 import { RpsCard } from "@/components/arcade/RpsCard";
@@ -8,7 +9,7 @@ import { isDeployed } from "@/lib/contracts";
 import { RpsStatus } from "@/lib/status";
 
 export default function ArcadePage() {
-  const { games, isLoading } = useRpsGames();
+  const { games, isLoading, isError, refetch } = useRpsGames();
   const openGames = games.filter((g) => g.status === RpsStatus.WaitingForOpponent);
   const otherGames = games.filter((g) => g.status !== RpsStatus.WaitingForOpponent);
 
@@ -32,6 +33,13 @@ export default function ArcadePage() {
                 <div key={i} className="h-48 animate-pulse rounded-xl bg-surface-2" />
               ))}
             </div>
+          ) : isError ? (
+            <EmptyState
+              icon="⚠️"
+              title="Couldn't load matches"
+              description="A network hiccup talking to Monad Testnet stopped us loading matches. Try again."
+              action={<Button onClick={() => refetch()}>Retry</Button>}
+            />
           ) : openGames.length === 0 ? (
             <EmptyState icon="🕹️" title="No open matches" description="Start a match above and wait for a challenger." />
           ) : (
