@@ -1,8 +1,18 @@
 "use client";
 
+import { useState } from "react";
 import { useReadContract, useReadContracts } from "wagmi";
 import type { Address } from "viem";
 import { contracts, isDeployed } from "@/lib/contracts";
+import {
+  applyCountRead,
+  applyItemsRead,
+  createOnchainListState,
+  deriveList,
+  isInitialLoad,
+  isInitialLoadError,
+  type RawContractResult,
+} from "@/hooks/onchainListState";
 
 export interface RpsGameData {
   id: number;
@@ -21,6 +31,12 @@ export interface RpsGameData {
 
 const POLL_MS = 5000;
 
+type RawGame = Omit<RpsGameData, "id">;
+
+/** `gameCount` only ever grows onchain, and each id's data only changes via a
+ * successful onchain transaction — so a read that fails, is mid-flight, or
+ * (implausibly) reports fewer games than we've already seen is treated as a
+ * transient RPC hiccup, not new truth. See onchainListState.ts. */
 export function useRpsGames() {
   const countQuery = useReadContract({
     address: contracts.rockPaperScissors.address,
@@ -29,8 +45,9 @@ export function useRpsGames() {
     query: { enabled: isDeployed.rockPaperScissors, refetchInterval: POLL_MS },
   });
 
-  const count = countQuery.data ? Number(countQuery.data) : 0;
-  const ids = Array.from({ length: count }, (_, i) => i);
+  const [state, setState] = useState(createOnchainListState<RawGame>);
+  const afterCount = applyCountRead(state, countQuery.data, countQuery.isSuccess, countQuery.dataUpdatedAt);
+  const ids = Array.from({ length: afterCount.count }, (_, i) => i);
 
   const itemsQuery = useReadContracts({
     contracts: ids.map((id) => ({
@@ -42,18 +59,20 @@ export function useRpsGames() {
     query: { enabled: ids.length > 0, refetchInterval: POLL_MS },
   });
 
-  const games: RpsGameData[] = ids
-    .map((id, i) => {
-      const result = itemsQuery.data?.[i];
-      if (!result || result.status !== "success") return null;
-      return { id, ...(result.result as Omit<RpsGameData, "id">) };
-    })
-    .filter((g): g is RpsGameData => g !== null)
-    .reverse();
+  const nextState = applyItemsRead(
+    afterCount,
+    ids,
+    itemsQuery.data as RawContractResult<RawGame>[] | undefined,
+  );
+  if (nextState !== state) setState(nextState);
+
+  const games = deriveList(nextState);
+  const countFetching = countQuery.isLoading || countQuery.isFetching;
 
   return {
     games,
-    isLoading: countQuery.isLoading || (ids.length > 0 && itemsQuery.isLoading),
+    isLoading: isInitialLoad(nextState, countFetching, countQuery.isError, itemsQuery.isLoading || itemsQuery.isFetching),
+    isError: isInitialLoadError(nextState, countFetching, countQuery.isError, itemsQuery.isError),
     refetch: () => {
       countQuery.refetch();
       itemsQuery.refetch();

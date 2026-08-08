@@ -1,8 +1,18 @@
 "use client";
 
+import { useState } from "react";
 import { useReadContract, useReadContracts } from "wagmi";
 import type { Address } from "viem";
 import { contracts, isDeployed } from "@/lib/contracts";
+import {
+  applyCountRead,
+  applyItemsRead,
+  createOnchainListState,
+  deriveList,
+  isInitialLoad,
+  isInitialLoadError,
+  type RawContractResult,
+} from "@/hooks/onchainListState";
 
 export interface RequestData {
   id: number;
@@ -24,9 +34,16 @@ export interface RequestData {
 
 const POLL_MS = 6000;
 
+type RawRequest = Omit<RequestData, "id">;
+
 /** Reads every request directly from contract state via a batched multicall — the
  * simplest way to guarantee the list always reflects genuine current onchain state
- * (rather than a potentially-stale event-log projection). */
+ * (rather than a potentially-stale event-log projection).
+ *
+ * `requestCount` only ever grows onchain, and each id's data only changes via a
+ * successful onchain transaction — so once we've read a value, a later read that
+ * fails, is mid-flight, or (implausibly) reports fewer requests than we've already
+ * seen is treated as a transient RPC hiccup, not new truth. See onchainListState.ts. */
 export function useRequests() {
   const countQuery = useReadContract({
     address: contracts.gamingRequestEscrow.address,
@@ -35,8 +52,9 @@ export function useRequests() {
     query: { enabled: isDeployed.gamingRequestEscrow, refetchInterval: POLL_MS },
   });
 
-  const count = countQuery.data ? Number(countQuery.data) : 0;
-  const ids = Array.from({ length: count }, (_, i) => i);
+  const [state, setState] = useState(createOnchainListState<RawRequest>);
+  const afterCount = applyCountRead(state, countQuery.data, countQuery.isSuccess, countQuery.dataUpdatedAt);
+  const ids = Array.from({ length: afterCount.count }, (_, i) => i);
 
   const itemsQuery = useReadContracts({
     contracts: ids.map((id) => ({
@@ -48,18 +66,20 @@ export function useRequests() {
     query: { enabled: ids.length > 0, refetchInterval: POLL_MS },
   });
 
-  const requests: RequestData[] = ids
-    .map((id, i) => {
-      const result = itemsQuery.data?.[i];
-      if (!result || result.status !== "success") return null;
-      return { id, ...(result.result as Omit<RequestData, "id">) };
-    })
-    .filter((r): r is RequestData => r !== null)
-    .reverse();
+  const nextState = applyItemsRead(
+    afterCount,
+    ids,
+    itemsQuery.data as RawContractResult<RawRequest>[] | undefined,
+  );
+  if (nextState !== state) setState(nextState);
+
+  const requests = deriveList(nextState);
+  const countFetching = countQuery.isLoading || countQuery.isFetching;
 
   return {
     requests,
-    isLoading: countQuery.isLoading || (ids.length > 0 && itemsQuery.isLoading),
+    isLoading: isInitialLoad(nextState, countFetching, countQuery.isError, itemsQuery.isLoading || itemsQuery.isFetching),
+    isError: isInitialLoadError(nextState, countFetching, countQuery.isError, itemsQuery.isError),
     refetch: () => {
       countQuery.refetch();
       itemsQuery.refetch();
