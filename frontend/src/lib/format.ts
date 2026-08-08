@@ -41,3 +41,14 @@ export function formatDuration(seconds: bigint): string {
 export function isPast(timestampSeconds: bigint): boolean {
   return Number(timestampSeconds) * 1000 <= Date.now();
 }
+
+export function formatRelativeTime(timestampMs: number): string {
+  const diffMs = Date.now() - timestampMs;
+  if (diffMs < 60_000) return "just now";
+  const diffMin = diffMs / 60_000;
+  if (diffMin < 60) return `${Math.round(diffMin)}m ago`;
+  const diffHours = diffMin / 60;
+  if (diffHours < 24) return `${Math.round(diffHours)}h ago`;
+  const diffDays = diffHours / 24;
+  return `${Math.round(diffDays)}d ago`;
+}
