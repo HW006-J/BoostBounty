@@ -13,11 +13,13 @@ import { TxStatus } from "@/components/ui/TxStatus";
 import { Celebration } from "@/components/ui/Celebration";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Textarea, Label } from "@/components/ui/Input";
+import { LichessVerificationCard } from "@/components/requests/LichessVerificationCard";
 import { useRequest } from "@/hooks/useRequests";
 import { useTxFlow } from "@/hooks/useTxFlow";
 import { contracts } from "@/lib/contracts";
-import { formatMon, truncateAddress, formatDeadline, isPast } from "@/lib/format";
+import { formatMon, truncateAddress, formatDeadline, formatRelativeTime, isPast } from "@/lib/format";
 import { RequestStatus, requestStatusMeta, requestStepIndex, requestSteps } from "@/lib/status";
+import { decodeLichessEvidence, formatSpeed, formatTimeControl, isLichessRequest } from "@/lib/lichess";
 
 export function RequestDetail({ id }: { id: number }) {
   const { address } = useAccount();
@@ -81,6 +83,9 @@ export function RequestDetail({ id }: { id: number }) {
   }
 
   const paidToWorker = request.status === RequestStatus.Approved && isWorker;
+  const isLichess = isLichessRequest(request.game, request.platform);
+  const acceptedAtMs = Number(request.completionDeadline - request.completionWindow) * 1000;
+  const lichessEvidence = request.evidenceURI ? decodeLichessEvidence(request.evidenceURI) : null;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
@@ -133,7 +138,37 @@ export function RequestDetail({ id }: { id: number }) {
             </Card>
           )}
 
-          {request.evidenceURI && (
+          {request.evidenceURI && lichessEvidence && (
+            <Card className="border-success-200 bg-success-50">
+              <div className="flex items-center gap-2">
+                <span className="text-xl text-success-700" aria-hidden="true">
+                  ✓
+                </span>
+                <span className="text-caption font-extrabold uppercase tracking-wide text-success-700">
+                  Verified by Lichess
+                </span>
+              </div>
+              <p className="mt-3 text-h3 font-extrabold text-ink">
+                {lichessEvidence.username} beat {lichessEvidence.opponent}
+              </p>
+              <p className="mt-1 text-body font-semibold text-ink-muted">
+                {formatSpeed(lichessEvidence)}
+                {formatTimeControl(lichessEvidence) ? ` • ${formatTimeControl(lichessEvidence)}` : ""}
+                {" • Finished "}
+                {formatRelativeTime(lichessEvidence.endedAt)}
+              </p>
+              <a
+                href={lichessEvidence.url}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-4 inline-flex items-center gap-1.5 text-body font-extrabold text-brand-700 hover:text-brand-800"
+              >
+                View game on Lichess ↗
+              </a>
+            </Card>
+          )}
+
+          {request.evidenceURI && !lichessEvidence && (
             <Card>
               <h2 className="text-h3 font-extrabold text-ink">Evidence submitted</h2>
               <p className="mt-2 whitespace-pre-wrap break-words text-body text-ink-muted">
@@ -191,7 +226,23 @@ export function RequestDetail({ id }: { id: number }) {
                 </Button>
               )}
 
-              {request.status === RequestStatus.Accepted && isWorker && (
+              {request.status === RequestStatus.Accepted && isWorker && isLichess && (
+                <LichessVerificationCard
+                  acceptedAtMs={acceptedAtMs}
+                  busy={busy}
+                  onSubmit={(evidenceURI) =>
+                    run(() =>
+                      execute({
+                        ...contractCall,
+                        functionName: "submitEvidence",
+                        args: [BigInt(id), evidenceURI],
+                      }),
+                    )
+                  }
+                />
+              )}
+
+              {request.status === RequestStatus.Accepted && isWorker && !isLichess && (
                 <div>
                   <Label htmlFor="evidence">Evidence of completion</Label>
                   <Textarea
