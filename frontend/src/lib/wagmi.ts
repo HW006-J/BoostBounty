@@ -27,11 +27,19 @@ export const networks = (
 const reownProjectId = process.env.NEXT_PUBLIC_REOWN_PROJECT_ID;
 
 /** Without this, reads fall back to viem's bundled default Monad Testnet RPC
- * (a shared public endpoint) instead of the operator-configured one — the former
- * is prone to occasional stale/inconsistent reads across its backing nodes. */
+ * (a shared public endpoint) instead of the operator-configured one. Reown
+ * appends a custom URL onto a `fallback([custom, ...chainDefaults])` transport
+ * rather than replacing the defaults, so a custom URL that's actually just the
+ * chain's own default (as NEXT_PUBLIC_MONAD_RPC_URL currently is) would make
+ * every request hit that one rate-limited public endpoint twice — once as
+ * "custom", once as viem falls through to the chain's own default entry — so
+ * it's only wired up when it's a genuinely different endpoint. */
 const monadRpcUrl = process.env.NEXT_PUBLIC_MONAD_RPC_URL;
-const customRpcUrls: CustomRpcUrlMap | undefined = monadRpcUrl
-  ? { [`eip155:${monadTestnet.id}`]: [{ url: monadRpcUrl }] }
+const isDistinctRpcUrl =
+  Boolean(monadRpcUrl) &&
+  !(monadTestnet.rpcUrls.default.http as readonly string[]).includes(monadRpcUrl!);
+const customRpcUrls: CustomRpcUrlMap | undefined = isDistinctRpcUrl
+  ? { [`eip155:${monadTestnet.id}`]: [{ url: monadRpcUrl! }] }
   : undefined;
 
 export const wagmiAdapter = new WagmiAdapter({

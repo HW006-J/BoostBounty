@@ -46,7 +46,7 @@ export function useRpsGames() {
   });
 
   const [state, setState] = useState(createOnchainListState<RawGame>);
-  const afterCount = applyCountRead(state, countQuery.data, countQuery.isSuccess);
+  const afterCount = applyCountRead(state, countQuery.data, countQuery.isSuccess, countQuery.dataUpdatedAt);
   const ids = Array.from({ length: afterCount.count }, (_, i) => i);
 
   const itemsQuery = useReadContracts({
@@ -67,11 +67,12 @@ export function useRpsGames() {
   if (nextState !== state) setState(nextState);
 
   const games = deriveList(nextState);
+  const countFetching = countQuery.isLoading || countQuery.isFetching;
 
   return {
     games,
-    isLoading: isInitialLoad(nextState, itemsQuery.isLoading || itemsQuery.isFetching),
-    isError: isInitialLoadError(nextState, countQuery.isError, itemsQuery.isError),
+    isLoading: isInitialLoad(nextState, countFetching, countQuery.isError, itemsQuery.isLoading || itemsQuery.isFetching),
+    isError: isInitialLoadError(nextState, countFetching, countQuery.isError, itemsQuery.isError),
     refetch: () => {
       countQuery.refetch();
       itemsQuery.refetch();
