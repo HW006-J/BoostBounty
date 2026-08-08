@@ -29,6 +29,8 @@ export function NewRequestForm() {
   const [acceptanceWindow, setAcceptanceWindow] = useState(DEADLINE_OPTIONS[2].seconds);
   const [completionWindow, setCompletionWindow] = useState(WINDOW_OPTIONS[2].seconds);
   const [accountAccessRequired, setAccountAccessRequired] = useState(false);
+  const [accessUsername, setAccessUsername] = useState("");
+  const [accessPassword, setAccessPassword] = useState("");
 
   const canSubmit =
     isConnected &&
@@ -36,7 +38,8 @@ export function NewRequestForm() {
     taskTitle.trim().length > 0 &&
     Number(reward) > 0 &&
     Number(deposit) >= 0 &&
-    Boolean(contracts.gamingRequestEscrow.address);
+    Boolean(contracts.gamingRequestEscrow.address) &&
+    (!accountAccessRequired || (accessUsername.trim().length > 0 && accessPassword.length > 0));
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -68,6 +71,27 @@ export function NewRequestForm() {
         contracts.gamingRequestEscrow.address,
         "RequestCreated",
       );
+
+      if (id !== undefined && accountAccessRequired) {
+        // Hackathon-demo only: private/offchain credentials, saved server-side — never
+        // sent as calldata, never in a contract event.
+        try {
+          await fetch("/api/demo/credentials", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              requestId: id,
+              game: game.trim(),
+              task: taskTitle.trim(),
+              username: accessUsername.trim(),
+              password: accessPassword,
+            }),
+          });
+        } catch {
+          // Non-fatal for the demo — the bounty itself is already posted onchain.
+        }
+      }
+
       if (id !== undefined) router.push(`/requests/${id}`);
       else router.push("/requests");
     }
@@ -204,6 +228,38 @@ export function NewRequestForm() {
             </span>
           </span>
         </label>
+
+        {accountAccessRequired && (
+          <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="accessUsername">Game username</Label>
+              <Input
+                id="accessUsername"
+                autoComplete="off"
+                placeholder="shared_account"
+                value={accessUsername}
+                onChange={(e) => setAccessUsername(e.target.value)}
+                required={accountAccessRequired}
+              />
+            </div>
+            <div>
+              <Label htmlFor="accessPassword">Game password</Label>
+              <Input
+                id="accessPassword"
+                type="password"
+                autoComplete="off"
+                placeholder="••••••••"
+                value={accessPassword}
+                onChange={(e) => setAccessPassword(e.target.value)}
+                required={accountAccessRequired}
+              />
+              <FieldHint>
+                Stored only in local server-side demo storage — not onchain, not
+                NEXT_PUBLIC_. Hackathon prototype, not production-secure.
+              </FieldHint>
+            </div>
+          </div>
+        )}
       </Card>
 
       <div>

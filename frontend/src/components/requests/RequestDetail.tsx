@@ -12,7 +12,7 @@ import { ProgressFlow } from "@/components/ui/ProgressFlow";
 import { TxStatus } from "@/components/ui/TxStatus";
 import { Celebration } from "@/components/ui/Celebration";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Textarea, Label } from "@/components/ui/Input";
+import { Textarea, Label, Input, FieldHint } from "@/components/ui/Input";
 import { LichessVerificationCard } from "@/components/requests/LichessVerificationCard";
 import { useRequest } from "@/hooks/useRequests";
 import { useTxFlow } from "@/hooks/useTxFlow";
@@ -20,12 +20,15 @@ import { contracts } from "@/lib/contracts";
 import { formatMon, truncateAddress, formatDeadline, formatRelativeTime, isPast } from "@/lib/format";
 import { RequestStatus, requestStatusMeta, requestStepIndex, requestSteps } from "@/lib/status";
 import { decodeLichessEvidence, formatSpeed, formatTimeControl, isLichessRequest } from "@/lib/lichess";
+import { normalizePhoneNumber } from "@/lib/phone";
 
 export function RequestDetail({ id }: { id: number }) {
   const { address } = useAccount();
   const { request, refetch } = useRequest(id);
   const { phase, error, hash, chainId, execute, reset } = useTxFlow();
   const [evidence, setEvidence] = useState("");
+  const [accessPhone, setAccessPhone] = useState("");
+  const [accessState, setAccessState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
 
   const { data: arbiter } = useReadContract({
     address: contracts.gamingRequestEscrow.address,
@@ -79,6 +82,42 @@ export function RequestDetail({ id }: { id: number }) {
       setTimeout(reset, 2500);
     } catch {
       // surfaced via TxStatus
+    }
+  }
+
+  async function handleAccept() {
+    if (!request) return;
+    const recipient = normalizePhoneNumber(accessPhone);
+    if (request.accountAccessRequired && !recipient) return;
+
+    try {
+      await execute({
+        ...contractCall,
+        functionName: "acceptRequest",
+        args: [BigInt(id)],
+        value: request.workerDeposit,
+      });
+      await refetch();
+      setTimeout(reset, 2500);
+    } catch {
+      // surfaced via TxStatus
+      return;
+    }
+
+    if (!request.accountAccessRequired || !recipient) return;
+
+    // Hackathon-demo only: fire the local iMessage handoff now that acceptance is confirmed.
+    // The phone number lives only in this request body — never onchain.
+    setAccessState("sending");
+    try {
+      const res = await fetch("/api/demo/send-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requestId: id, recipient }),
+      });
+      setAccessState(res.ok ? "sent" : "failed");
+    } catch {
+      setAccessState("failed");
     }
   }
 
@@ -208,22 +247,39 @@ export function RequestDetail({ id }: { id: number }) {
               )}
 
               {request.status === RequestStatus.Open && !isRequester && (
-                <Button
-                  disabled={busy || !address}
-                  loading={busy}
-                  onClick={() =>
-                    run(() =>
-                      execute({
-                        ...contractCall,
-                        functionName: "acceptRequest",
-                        args: [BigInt(id)],
-                        value: request.workerDeposit,
-                      }),
-                    )
-                  }
-                >
-                  {address ? `Take bounty — lock ${formatMon(request.workerDeposit)} MON` : "Connect wallet to accept"}
-                </Button>
+                <div>
+                  {request.accountAccessRequired && (
+                    <div className="mb-4">
+                      <Label htmlFor="accessPhone">Phone number for account access</Label>
+                      <Input
+                        id="accessPhone"
+                        type="tel"
+                        autoComplete="off"
+                        placeholder="+44 7123 456789"
+                        value={accessPhone}
+                        onChange={(e) => setAccessPhone(e.target.value)}
+                        disabled={busy}
+                      />
+                      <FieldHint>Your game login will be sent here after you accept.</FieldHint>
+                    </div>
+                  )}
+                  <Button
+                    disabled={
+                      busy || !address || (request.accountAccessRequired && !normalizePhoneNumber(accessPhone))
+                    }
+                    loading={busy}
+                    onClick={handleAccept}
+                  >
+                    {address ? `Take bounty — lock ${formatMon(request.workerDeposit)} MON` : "Connect wallet to accept"}
+                  </Button>
+                  {request.accountAccessRequired && accessState !== "idle" && (
+                    <p className="mt-2 text-caption font-semibold text-ink-muted">
+                      {accessState === "sending" && "Sending account access…"}
+                      {accessState === "sent" && "✓ Account access sent by iMessage"}
+                      {accessState === "failed" && "Could not send access details"}
+                    </p>
+                  )}
+                </div>
               )}
 
               {request.status === RequestStatus.Accepted && isWorker && isLichess && (

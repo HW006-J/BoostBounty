@@ -34,6 +34,9 @@ yarn-error.log*
 .env*
 !.env.local.example
 
+# hackathon-demo local credential store (see src/lib/demoCredentialsStore.ts)
+/.demo-data
+
 # vercel
 .vercel
 
