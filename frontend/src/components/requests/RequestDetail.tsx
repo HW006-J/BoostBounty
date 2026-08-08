@@ -24,7 +24,7 @@ import { normalizePhoneNumber } from "@/lib/phone";
 
 export function RequestDetail({ id }: { id: number }) {
   const { address } = useAccount();
-  const { request, refetch } = useRequest(id);
+  const { request, isLoading, isError, refetch } = useRequest(id);
   const { phase, error, hash, chainId, execute, reset } = useTxFlow();
   const [evidence, setEvidence] = useState("");
   const [accessPhone, setAccessPhone] = useState("");
@@ -37,13 +37,34 @@ export function RequestDetail({ id }: { id: number }) {
     query: { enabled: Boolean(contracts.gamingRequestEscrow.address) },
   });
 
+  if (!request && isLoading) {
+    return (
+      <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+        <div className="h-72 animate-pulse rounded-xl bg-surface-2" />
+      </div>
+    );
+  }
+
+  if (!request && isError) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
+        <EmptyState
+          icon="⚠️"
+          title="Couldn't load this bounty"
+          description="A network hiccup talking to Monad Testnet stopped us loading this bounty. Try again."
+          action={<Button onClick={() => refetch()}>Retry</Button>}
+        />
+      </div>
+    );
+  }
+
   if (!request || request.requester === zeroAddress) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
         <EmptyState
           icon="🔍"
           title="Bounty not found"
-          description="This request doesn't exist, or hasn't loaded from the chain yet."
+          description="This request doesn't exist onchain."
           action={
             <Link href="/requests">
               <Button variant="secondary">Back to requests</Button>
